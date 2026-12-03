@@ -48,10 +48,12 @@ QUIET = 15
 DISTURBED = 25
 
 
-def elastic(image, volume_owner=None):
-    """`volume_owner` is the UID:GID that must own /data, for images that do not run as root."""
+def elastic(image, volume_owner=None, durable_conf="durable"):
+    """`volume_owner` is the UID:GID that must own /data, for images that do not run as root.
+    `durable_conf` names the configuration for durable rounds."""
     def options(storage):
-        return ["--mount", f"type=bind,source={CONF}/elasticmq-{storage}.conf,target=/opt/elasticmq.conf,readonly"]
+        conf = durable_conf if storage == "durable" else storage
+        return ["--mount", f"type=bind,source={CONF}/elasticmq-{conf}.conf,target=/opt/elasticmq.conf,readonly"]
     return {"image": image, "options": options, "args": lambda storage: [], "volume_owner": volume_owner}
 
 
@@ -75,6 +77,9 @@ SERVERS = {
     # Not run by default: the release RusticMQ follows.
     "elasticmq-native-2.0": elastic("softwaremill/elasticmq-native:2.0.0-rc1"),
     "elasticmq-jvm-2.0": elastic("softwaremill/elasticmq:2.0.0-rc1", volume_owner="999:999"),
+    # Not run by default: H2 with WRITE_DELAY=0, the default on ElasticMQ master since #1282.
+    "elasticmq-native-2.0-wd0": elastic("softwaremill/elasticmq-native:2.0.0-rc1", durable_conf="durable-wd0"),
+    "elasticmq-jvm-2.0-wd0": elastic("softwaremill/elasticmq:2.0.0-rc1", volume_owner="999:999", durable_conf="durable-wd0"),
 }
 STORAGES = ("memory", "durable")
 DEFAULT_SERVERS = ("rusticmq", "elasticmq-native", "elasticmq-jvm")

@@ -178,12 +178,49 @@ What changed in ElasticMQ between 1.7.1 and 2.0.0-rc1, in this setup:
   a fresh server, both versions lost about 3%, and nothing after a 10-second wait.
   An instrumented repeat drained the queue
   again 30 and 90 seconds after restart and found nothing, so the messages are gone
-  rather than restored late. The likely cause is H2's background writer falling
-  behind on a large database; that was not measured.
+  rather than restored late. H2's delayed writing is the main cause: see below.
 
 RusticMQ's own figures match the 1.7.1 run within round-to-round variation. Its
 64-connection durable receives ranged from 40,395 to 54,860 msg/s here and from
 52,140 to 59,063 there, with the same image.
+
+### With `WRITE_DELAY=0`
+
+By default H2 keeps committed changes in memory and writes them to disk a little later.
+ElasticMQ's master turns that off in its default configuration since
+[#1282](https://github.com/softwaremill/elasticmq/pull/1282), merged on 2026-12-02 and
+not in a release yet. A configuration that sets its own `uri` must add
+`;WRITE_DELAY=0` itself. A durable-only run on 2026-12-03 measured the setting on the
+2.0.0-rc1 images, alternating with the released default. Master itself was not tested.
+
+| Durable, medians of three rounds | Native, default | Native, `WRITE_DELAY=0` | JVM, default | JVM, `WRITE_DELAY=0` |
+| --- | --- | --- | --- | --- |
+| Acknowledged sends lost after `SIGKILL`, each round | 390, 207, 340 | 1, 6, 15 | 6,013, 8,084, 7,364 | 16, 0, 0 |
+| Out of acknowledged sends, each round | 43,064, 43,815, 42,060 | 9,791, 11,695, 12,104 | 6,226, 8,100, 7,886 | 4,889, 4,411, 4,248 |
+| Send, 1 connection (msg/s) | 2,416 | 1,348 | 3,478 | 1,610 |
+| Send, 64 connections (msg/s) | 13,460 | 2,468 | 32,436 | 2,987 |
+| Receive and delete, 64 connections (msg/s) | 8,876 | 1,159 | 22,172 | 1,729 |
+| p99 send latency at 1,000 msg/s (ms) | 4.7 | 60 | 2.5 | 13 |
+| Disk holding about 100,000 messages (MiB) | 485 | 4,103 | 1,417 | 5,601 |
+
+- **Losses almost stop, but not entirely**: at most 16 messages per round. ElasticMQ's
+  own log restored exactly as many messages as the test found, so they are missing from
+  the database. Why was not investigated.
+- **It costs speed.** At 64 connections, native sends 5.5 times slower and receives 7.7
+  times slower; the JVM build sends 11 times slower and receives 13 times slower.
+- **It uses more disk** at the backlog step: 8.5 times as much for native and 4 times
+  for the JVM build.
+- RusticMQ was not in this run. On 2026-11-13, on the same machine and setup, it
+  sent 30,086 and received 43,707 msg/s and lost nothing.
+
+The measurements are in
+[benchmark/results/raw-h2-write-delay.jsonl](benchmark/results/raw-h2-write-delay.jsonl).
+None of 246 phases was excluded for other load on the VM. To repeat, delete that file first:
+
+```sh
+python3 benchmark/compare.py run --storages durable --output benchmark/results/raw-h2-write-delay.jsonl \
+  --servers elasticmq-native-2.0,elasticmq-native-2.0-wd0,elasticmq-jvm-2.0,elasticmq-jvm-2.0-wd0
+```
 
 ## Setup
 

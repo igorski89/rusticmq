@@ -82,7 +82,7 @@ only works for several processes on one machine, one writer at a time.
 | Standard receive: pick visible messages (`selected` in `src/engine.rs`) | `SELECT … WHERE next_delivery <= now ORDER BY … LIMIT n FOR UPDATE SKIP LOCKED`, then `UPDATE` visibility | Easy on Postgres and MySQL 8 |
 | FIFO: a group is blocked while its head is in flight | Find groups with a visible head, lock the group so two servers can't both serve it | Hard, contention-prone |
 | Message order counter (`order: u64`) | A database sequence | Easy |
-| FIFO deduplication (5 min), receive-attempt cache (15 min) | Tables with expiry. Dedup isn't stored in SQLite today, so a restart loses it | Medium |
+| FIFO deduplication (5 min), receive-attempt cache (15 min) | Tables with expiry. Today a restart rebuilds dedup from the messages still stored, so it forgets deleted ones; the receive-attempt cache is lost | Medium |
 | Long-poll wakeups (in-process `watch` channel) | Postgres `LISTEN/NOTIFY`; MySQL has none, so polling, trading latency against load | Medium on Postgres, poor on MySQL |
 | Delayed and invisible messages | Already a `next_delivery` column; waiters wake on notify or timeout | Easy |
 | Retention sweep, DLQ moves, copy-to/move-to | SQL inside the send or receive transaction | Medium |
